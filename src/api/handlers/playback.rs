@@ -1,6 +1,6 @@
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode, HeaderMap},
     response::{IntoResponse, Response},
     Extension, Json,
@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::error::AppError;
 use crate::api::middleware::AuthUser;
 use crate::services::media_service;
-use crate::services::progress_service::ProgressService;
+use crate::services::progress_service::{ContinueKind, ProgressService};
 
 #[derive(serde::Deserialize)]
 pub struct UpdateProgressRequest {
@@ -41,11 +41,26 @@ pub struct ContinueItem {
     pub stream_url: String,
 }
 
+/// `GET /api/v1/continue?kind=watching|reading&library_id=N`
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct ContinueQuery {
+    /// `watching` (default: movies + episodes) or `reading` (books).
+    kind: Option<String>,
+    /// Restrict the rail to one library.
+    library_id: Option<i64>,
+}
+
 pub async fn get_continue_watching(
     State(pool): State<SqlitePool>,
     Extension(user): Extension<AuthUser>,
+    Query(q): Query<ContinueQuery>,
 ) -> Result<Json<Vec<ContinueItem>>, AppError> {
-    let rows = ProgressService::new(pool).continue_watching(user.id).await?;
+    let kind = match q.kind.as_deref() {
+        None | Some("watching") => ContinueKind::Watching,
+        Some("reading") => ContinueKind::Reading,
+        Some(other) => return Err(AppError::BadRequest(format!("Unknown continue kind: {other}"))),
+    };
+    let rows = ProgressService::new(pool).continue_watching(user.id, kind, q.library_id).await?;
 
     let items = rows.into_iter()
         .map(|r| ContinueItem {
@@ -66,6 +81,57 @@ pub async fn get_continue_watching(
         .collect();
 
     Ok(Json(items))
+}
+
+/// `DELETE /api/v1/media/:id/progress` — forget this user's progress
+/// ("Remove from Continue…", "Mark as unwatched/unread").
+pub async fn clear_progress(
+    Path(id): Path<i64>,
+    State(pool): State<SqlitePool>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<StatusCode, AppError> {
+    ProgressService::new(pool).clear(user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/media/:id/progress/complete` — mark finished for this user.
+pub async fn complete_progress(
+    Path(id): Path<i64>,
+    State(pool): State<SqlitePool>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<StatusCode, AppError> {
+    ProgressService::new(pool).mark_completed(user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ProgressStatusQuery {
+    library_id: i64,
+}
+
+/// One item's read/watch state (`GET /api/v1/me/progress?library_id=N`).
+#[derive(Debug, Serialize)]
+pub struct ProgressStatusItem {
+    pub item_id: i64,
+    pub position: i64,
+    pub total_duration: i64,
+    pub completed: bool,
+}
+
+/// `GET /api/v1/me/progress?library_id=N` — this user's state for every item they
+/// have started or finished in a library; items not listed are unread/unwatched.
+pub async fn get_library_progress(
+    State(pool): State<SqlitePool>,
+    Extension(user): Extension<AuthUser>,
+    Query(q): Query<ProgressStatusQuery>,
+) -> Result<Json<Vec<ProgressStatusItem>>, AppError> {
+    let rows = ProgressService::new(pool).library_status(user.id, q.library_id).await?;
+    Ok(Json(rows.into_iter().map(|r| ProgressStatusItem {
+        item_id: r.item_id,
+        position: r.position,
+        total_duration: r.total_duration,
+        completed: r.completed,
+    }).collect()))
 }
 
 pub async fn update_progress(

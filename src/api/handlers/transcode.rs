@@ -235,17 +235,22 @@ pub async fn get_stream_info(
 
 /// Get HLS master playlist — returns a full-duration VOD playlist.
 /// FFmpeg is started on-demand when individual segments are requested.
-/// Includes #EXT-X-START if the user has a saved playback position.
+/// Includes #EXT-X-START at `?start=<seconds>` when the client asks for one (resume,
+/// seek or audio-track reload; `start=0` means "from the top"), otherwise at the
+/// user's saved playback position, if any.
 pub async fn get_hls_playlist(
     Path(id): Path<i64>,
     Query(params): Query<std::collections::HashMap<String, String>>,
     State(state): State<crate::api::routes::AppState>,
+    Extension(user): Extension<AuthUser>,
 ) -> Result<impl IntoResponse, AppError> {
-    let resume_position = ProgressService::new(state.pool.clone()).resume_position(id).await;
-
-    let start_offset = resume_position
-        .filter(|&p| p > 10)
-        .map(|p| p as f64);
+    let start_offset = match params.get("start").and_then(|s| s.parse::<f64>().ok()) {
+        Some(start) => (start > 0.0).then_some(start),
+        None => ProgressService::new(state.pool.clone())
+            .resume_position(user.id, id)
+            .await?
+            .map(|p| p as f64),
+    };
 
     // Carry the transcode-selecting params onto each segment URI. `start` is
     // intentionally excluded — resume is expressed via #EXT-X-START in the

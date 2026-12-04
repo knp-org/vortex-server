@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 use crate::api::handlers::{
     library::{get_libraries, create_library, delete_library, scan_all_libraries, list_directories, browse_library, scan_library, refresh_library, get_library_providers, update_library_providers},
     media::{get_recently_added, get_library_media, get_media_details, get_next_episode, refresh_media_metadata, search_handler, identify_media, search_library, get_track_lyrics, update_media_metadata},
-    playback::{stream_video, update_progress, get_continue_watching, get_media_progress, get_subtitles, stream_subtitle, stream_embedded_subtitle, get_audio_tracks, get_thumbnail},
+    playback::{stream_video, update_progress, clear_progress, complete_progress, get_library_progress, get_continue_watching, get_media_progress, get_subtitles, stream_subtitle, stream_embedded_subtitle, get_audio_tracks, get_thumbnail},
     transcode::{get_stream_info, get_hls_playlist, get_hls_segment},
     images::{get_image, get_image_file, update_image},
     galleries::{list_galleries, get_gallery, create_gallery, update_gallery, delete_gallery, add_images, remove_image, list_library_images, list_trash, restore_image, purge_image, empty_trash},
@@ -113,7 +113,9 @@ pub fn app(pool: SqlitePool) -> Router {
         .route("/api/v1/libraries/:id/scan", axum::routing::post(scan_library))
         .route("/api/v1/libraries/:id/refresh", axum::routing::post(refresh_library))
         .route("/api/v1/media/:id/lyrics", get(get_track_lyrics))
-        .route("/api/v1/media/:id/progress", get(get_media_progress).post(update_progress))
+        .route("/api/v1/media/:id/progress", get(get_media_progress).post(update_progress).delete(clear_progress))
+        .route("/api/v1/media/:id/progress/complete", axum::routing::post(complete_progress))
+        .route("/api/v1/me/progress", get(get_library_progress))
         .route("/api/v1/continue", get(get_continue_watching))
         // Book reader routes
         .route("/api/v1/books/:id/info", get(crate::api::handlers::books::get_book_info))

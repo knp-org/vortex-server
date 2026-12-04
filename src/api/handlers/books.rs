@@ -31,7 +31,7 @@ pub struct BookInfo {
     pub format: String,
     pub page_count: Option<i64>,
     pub reading_mode: String,
-    /// Where this user left off: page index for CBZ/PDF, permille of the book for
+    /// Where this user left off: page index for CBZ/PDF, percent (0-100) of the book for
     /// EPUB. `0` when unread.
     pub position: i64,
     /// Exact EPUB resume point (epub.js CFI). `None` for paged formats and for a
