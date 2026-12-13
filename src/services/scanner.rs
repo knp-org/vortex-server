@@ -204,6 +204,16 @@ async fn cleanup_missing_files(pool: &SqlitePool, library_id: Option<i64>) {
         tracing::info!(gallery_id = %gid, "Removing orphaned gallery");
         let _ = sqlx::query("DELETE FROM galleries WHERE id = ?").bind(gid).execute(pool).await;
     }
+
+    let orphaned_book_series = sqlx::query_scalar::<_, i64>(
+        "SELECT bs.id FROM book_series bs
+         LEFT JOIN books b ON b.book_series_id = bs.id
+         WHERE b.item_id IS NULL"
+    ).fetch_all(pool).await.unwrap_or_default();
+    for bid in &orphaned_book_series {
+        tracing::info!(book_series_id = %bid, "Removing orphaned book series");
+        let _ = sqlx::query("DELETE FROM book_series WHERE id = ?").bind(bid).execute(pool).await;
+    }
 }
 
 fn parse_tv_show_info(path: &Path, library_path: &str, library_name: &str) -> Option<(String, i64, i64)> {
@@ -649,5 +659,34 @@ async fn process_episode(pool: &SqlitePool, item_id: i64, path: &Path, root_path
         if let Some(ep) = episodes.iter().find(|e| e.episode_number as i64 == episode_number) {
             let _ = CatalogService::new(pool.clone()).apply_episode_details(item_id, &ep.name, &ep.overview, ep.still_path.clone()).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{seed_book, seed_library, test_pool};
+
+    #[tokio::test]
+    async fn deleting_a_book_folder_removes_its_series() {
+        let pool = test_pool().await;
+        let library = seed_library(&pool, "Books", "books").await;
+        let gone = seed_book(&pool, library, "/nonexistent/Gone/ch1.cbz", "ch1").await;
+        let kept = std::env::temp_dir().join("vortex-scanner-test-kept.cbz");
+        std::fs::write(&kept, b"").unwrap();
+        let kept_id = seed_book(&pool, library, kept.to_str().unwrap(), "kept").await;
+
+        for (item, series) in [(gone, "Gone"), (kept_id, "Kept")] {
+            let sid = CatalogService::get_or_create_book_series(&pool, library, series).await.unwrap();
+            sqlx::query("UPDATE books SET book_series_id = ? WHERE item_id = ?")
+                .bind(sid).bind(item).execute(&pool).await.unwrap();
+        }
+
+        cleanup_missing_files(&pool, Some(library)).await;
+        let _ = std::fs::remove_file(&kept);
+
+        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM book_series ORDER BY name")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(names, vec!["Kept".to_string()]);
     }
 }
