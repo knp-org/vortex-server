@@ -8,6 +8,7 @@ pub mod media;
 pub mod playback;
 pub mod playlists;
 pub mod providers;
+pub mod reading_lists;
 pub mod transcode;
 pub mod images;
 pub mod series;

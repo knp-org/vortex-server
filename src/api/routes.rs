@@ -103,6 +103,11 @@ pub fn app(pool: SqlitePool) -> Router {
         // shadow a playlist id.
         .route("/api/v1/me/hidden/pin", get(crate::api::handlers::playlists::get_pin_status).put(crate::api::handlers::playlists::set_pin))
         .route("/api/v1/me/hidden/unlock", axum::routing::post(crate::api::handlers::playlists::unlock))
+        // Per-user reading lists (books only; opened in the reader)
+        .route("/api/v1/me/reading-lists", get(crate::api::handlers::reading_lists::list_reading_lists).post(crate::api::handlers::reading_lists::create_reading_list))
+        .route("/api/v1/me/reading-lists/:id", get(crate::api::handlers::reading_lists::get_reading_list).put(crate::api::handlers::reading_lists::rename_reading_list).delete(crate::api::handlers::reading_lists::delete_reading_list))
+        .route("/api/v1/me/reading-lists/:id/items", axum::routing::post(crate::api::handlers::reading_lists::add_item).put(crate::api::handlers::reading_lists::reorder_items))
+        .route("/api/v1/me/reading-lists/:id/items/:item_id", axum::routing::delete(crate::api::handlers::reading_lists::remove_item))
 
         .route("/api/v1/settings", get(get_settings).post(update_setting))
         .route("/api/v1/settings/transcode", get(crate::api::handlers::transcode::get_transcode_settings).post(crate::api::handlers::transcode::update_transcode_settings))

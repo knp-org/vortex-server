@@ -13,5 +13,6 @@ pub mod library_service;
 pub mod favorites_service;
 pub mod settings_service;
 pub mod playlists_service;
+pub mod reading_lists_service;
 pub mod provider_configs_service;
 pub mod progress_service;

@@ -168,6 +168,39 @@ pub struct PlaylistDetail {
     pub items: Vec<Card>,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ReadingListDto {
+    pub id: i64,
+    pub name: String,
+    pub item_count: i64,
+    pub created_at: Option<chrono::NaiveDateTime>,
+}
+
+/// One book item in a reading list, with the caller's progress on it.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ReadingListEntry {
+    /// `media_items.id` of the book; open it with the reader.
+    pub item_id: i64,
+    pub title: Option<String>,
+    pub book_series_id: Option<i64>,
+    pub series_name: Option<String>,
+    pub chapter_number: Option<f64>,
+    pub poster_url: Option<String>,
+    pub page_count: Option<i64>,
+    /// Last saved position (page index, or percent for EPUB); `None` = unstarted.
+    pub position: Option<i64>,
+    pub total: Option<i64>,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReadingListDetail {
+    pub id: i64,
+    pub name: String,
+    /// Members in reading order.
+    pub items: Vec<ReadingListEntry>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AlbumDetail {
     pub id: i64,
