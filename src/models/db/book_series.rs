@@ -10,4 +10,7 @@ pub struct BookSeries {
     pub poster_url: Option<String>,
     pub backdrop_url: Option<String>,
     pub rating: Option<f64>,
+    /// Comma-separated author name(s), as entered.
+    pub author: Option<String>,
+    pub year: Option<i64>,
 }

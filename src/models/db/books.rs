@@ -26,6 +26,10 @@ pub struct Book {
     pub isbn: Option<String>,
     pub book_series_id: Option<i64>,
     pub chapter_number: Option<f64>,
+    /// Comma-separated author name(s), as entered.
+    pub author: Option<String>,
+    pub year: Option<i64>,
+    pub language: Option<String>,
     /// Hand-edited: automatic metadata refreshes skip this row.
     pub metadata_locked: bool,
 }
@@ -35,4 +39,4 @@ pub struct Book {
 pub const BOOK_SELECT: &str = "mi.id AS item_id, mi.library_id, mi.file_path, \
     b.title, b.plot, b.poster_url, b.page_count, b.reading_mode, \
     b.publisher, b.published_date, b.isbn, b.book_series_id, b.chapter_number, \
-    b.metadata_locked";
+    b.author, b.year, b.language, b.metadata_locked";

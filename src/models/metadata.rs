@@ -102,6 +102,9 @@ pub struct MetadataPatch {
     #[serde(deserialize_with = "present")] pub published_date: Patch<String>,
     #[serde(deserialize_with = "present")] pub isbn: Patch<String>,
     #[serde(deserialize_with = "present")] pub page_count: Patch<i64>,
+    /// Comma-separated author name(s) (books and book series).
+    #[serde(deserialize_with = "present")] pub author: Patch<String>,
+    #[serde(deserialize_with = "present")] pub language: Patch<String>,
 
     // Episodes
     #[serde(deserialize_with = "present")] pub episode_number: Patch<i64>,
@@ -122,7 +125,8 @@ impl MetadataPatch {
             && self.creator.is_none() && self.poster_url.is_none() && self.backdrop_url.is_none()
             && self.trailer_url.is_none() && self.genres.is_none() && self.tags.is_none()
             && self.publisher.is_none() && self.published_date.is_none() && self.isbn.is_none()
-            && self.page_count.is_none() && self.episode_number.is_none() && self.air_date.is_none()
+            && self.page_count.is_none() && self.author.is_none() && self.language.is_none()
+            && self.episode_number.is_none() && self.air_date.is_none()
             && self.still_url.is_none() && self.metadata_locked.is_none()
     }
 }

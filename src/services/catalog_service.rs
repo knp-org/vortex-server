@@ -435,6 +435,16 @@ impl CatalogService {
         Ok(())
     }
 
+    /// Apply a user edit to a season (name/plot/poster). `title` maps to `name`.
+    pub async fn patch_season(&self, season_id: i64, patch: &MetadataPatch) -> Result<(), AppError> {
+        let cols = vec![
+            ("name", text(&patch.title)),
+            ("plot", text(&patch.plot)),
+            ("poster_url", text(&patch.poster_url)),
+        ];
+        update_columns(&self.pool, "seasons", "id", season_id, cols).await
+    }
+
     /// Apply a user edit to an episode's detail row.
     pub async fn patch_episode(&self, item_id: i64, patch: &MetadataPatch) -> Result<(), AppError> {
         let pool = &self.pool;
@@ -462,6 +472,9 @@ impl CatalogService {
             ("publisher", text(&patch.publisher)),
             ("published_date", text(&patch.published_date)),
             ("isbn", text(&patch.isbn)),
+            ("author", text(&patch.author)),
+            ("year", int(&patch.year)),
+            ("language", text(&patch.language)),
             ("metadata_locked", lock(&patch.metadata_locked)),
         ];
         update_columns(pool, "books", "item_id", item_id, cols).await?;
@@ -504,6 +517,8 @@ impl CatalogService {
             ("poster_url", text(&patch.poster_url)),
             ("backdrop_url", text(&patch.backdrop_url)),
             ("rating", real(&patch.rating)),
+            ("author", text(&patch.author)),
+            ("year", int(&patch.year)),
         ];
         if let Some(n) = name { cols.push(("name", Val::Text(Some(n)))); }
         update_columns(&self.pool, "book_series", "id", series_id, cols).await

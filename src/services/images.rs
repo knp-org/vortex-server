@@ -4,6 +4,7 @@
 //!
 //! Two responsibilities:
 //! - [`download_image`]: cache a remote metadata image (posters/covers) on disk.
+//! - [`save_uploaded_artwork`]: store user-uploaded artwork in the same cache.
 //! - [`read_exif`] / [`ImageExif`]: extract photo metadata from a local image file
 //!   at scan time for the Images (photo gallery) library type.
 
@@ -152,4 +153,46 @@ pub async fn download_image(url: &str) -> std::result::Result<Option<String>, Bo
     tokio::fs::write(&file_path, &bytes).await?;
 
     Ok(Some(filename))
+}
+
+
+/// Largest artwork upload accepted (posters, backdrops, episode stills, covers).
+pub const MAX_ARTWORK_BYTES: usize = 20 * 1024 * 1024;
+
+/// Store user-uploaded artwork in the image cache (`<data_dir>/thumbnails`) and
+/// return its file name, servable at `/api/v1/images/{name}`.
+///
+/// The bytes must sniff as JPEG, PNG, WebP or GIF; the extension comes from the
+/// sniffed type, never from the client. The name is a content hash, so the same
+/// upload twice reuses one file.
+pub async fn save_uploaded_artwork(bytes: &[u8]) -> Result<String, crate::infrastructure::error::AppError> {
+    use crate::infrastructure::error::AppError;
+
+    if bytes.is_empty() {
+        return Err(AppError::BadRequest("Empty upload".into()));
+    }
+    if bytes.len() > MAX_ARTWORK_BYTES {
+        return Err(AppError::BadRequest("Image is larger than 20 MB".into()));
+    }
+    let ext = match imagesize::image_type(bytes) {
+        Ok(imagesize::ImageType::Jpeg) => "jpg",
+        Ok(imagesize::ImageType::Png) => "png",
+        Ok(imagesize::ImageType::Webp) => "webp",
+        Ok(imagesize::ImageType::Gif) => "gif",
+        _ => return Err(AppError::BadRequest("Unsupported image type (use JPEG, PNG, WebP or GIF)".into())),
+    };
+    if imagesize::blob_size(bytes).is_err() {
+        return Err(AppError::BadRequest("Image data is corrupt".into()));
+    }
+
+    let dir = crate::infrastructure::config::config().data_dir.join("thumbnails");
+    tokio::fs::create_dir_all(&dir).await
+        .map_err(|e| AppError::Internal(format!("Failed to create image dir: {}", e)))?;
+    let filename = format!("upload-{:x}.{}", md5::compute(bytes), ext);
+    let path = dir.join(&filename);
+    if !path.exists() {
+        tokio::fs::write(&path, bytes).await
+            .map_err(|e| AppError::Internal(format!("Failed to save image: {}", e)))?;
+    }
+    Ok(filename)
 }

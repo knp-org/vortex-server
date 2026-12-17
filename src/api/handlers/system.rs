@@ -58,6 +58,11 @@ pub async fn clear_database(
         let _ = std::fs::remove_dir_all(thumb_dir);
     }
 
+    let lyrics_dir = cfg.data_dir.join("lyrics");
+    if lyrics_dir.exists() {
+        let _ = std::fs::remove_dir_all(lyrics_dir);
+    }
+
     // Close the database pool so we release file locks
     pool.close().await;
 

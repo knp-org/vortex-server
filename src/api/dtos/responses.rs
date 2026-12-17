@@ -37,6 +37,7 @@ pub struct CreditDto {
 pub struct MovieDetail {
     pub id: i64,
     pub title: Option<String>,
+    pub original_title: Option<String>,
     pub year: Option<i64>,
     pub plot: Option<String>,
     pub tagline: Option<String>,
@@ -52,6 +53,7 @@ pub struct MovieDetail {
     pub trailer_url: Option<String>,
     pub provider_ids: Option<String>,
     pub genres: Vec<String>,
+    pub tags: Vec<String>,
     pub cast: Vec<CreditDto>,
     pub stream_url: String,
     pub file_name: Option<String>,
@@ -65,6 +67,8 @@ pub struct SeasonDto {
     pub season_number: i64,
     pub episode_count: i64,
     pub poster_url: Option<String>,
+    pub name: Option<String>,
+    pub plot: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,6 +79,8 @@ pub struct BookSeriesDetail {
     pub poster_url: Option<String>,
     pub backdrop_url: Option<String>,
     pub rating: Option<f64>,
+    pub author: Option<String>,
+    pub year: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -287,6 +293,12 @@ pub struct BookDetail {
     /// `None` for standalone books.
     pub book_series_id: Option<i64>,
     pub book_series_name: Option<String>,
+    /// Comma-separated author name(s).
+    pub author: Option<String>,
+    pub year: Option<i64>,
+    pub language: Option<String>,
+    pub genres: Vec<String>,
+    pub tags: Vec<String>,
     /// True when a user hand-edited this book, pinning it against auto-refresh.
     pub metadata_locked: bool,
 }

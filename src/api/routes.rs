@@ -11,10 +11,10 @@ use crate::api::handlers::{
     media::{get_recently_added, get_library_media, get_media_details, get_next_episode, refresh_media_metadata, search_handler, identify_media, search_library, get_track_lyrics, update_media_metadata},
     playback::{stream_video, update_progress, clear_progress, complete_progress, get_library_progress, get_continue_watching, get_media_progress, get_subtitles, stream_subtitle, stream_embedded_subtitle, get_audio_tracks, get_thumbnail},
     transcode::{get_stream_info, get_hls_playlist, get_hls_segment},
-    images::{get_image, get_image_file, update_image},
+    images::{get_image, get_image_file, update_image, upload_artwork},
     galleries::{list_galleries, get_gallery, create_gallery, update_gallery, delete_gallery, add_images, remove_image, list_library_images, list_trash, restore_image, purge_image, empty_trash},
     settings::{get_settings, update_setting},
-    series::{get_all_series, get_series_seasons, get_season_episodes, get_series_detail, refresh_series_metadata, identify_series, update_series_metadata},
+    series::{get_all_series, get_series_seasons, get_season_episodes, get_series_detail, refresh_series_metadata, identify_series, update_series_metadata, update_season_metadata, get_season},
     book_series::{get_book_series_detail, get_book_series_chapters, update_book_series_metadata},
     providers::{list_providers, get_provider_config, update_provider_config, toggle_provider, reorder_providers, test_provider},
 };
@@ -139,6 +139,13 @@ pub fn app(pool: SqlitePool) -> Router {
         .route("/api/v1/series/:id/refresh", axum::routing::post(refresh_series_metadata))
         .route("/api/v1/series/:id/identify", axum::routing::post(identify_series))
         .route("/api/v1/series/:id/season/:num", get(get_season_episodes))
+        .route("/api/v1/seasons/:id", get(get_season).put(update_season_metadata))
+        // Custom artwork upload (raw image body) → URL for a metadata patch.
+        .route(
+            "/api/v1/artwork",
+            axum::routing::post(upload_artwork)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::services::images::MAX_ARTWORK_BYTES)),
+        )
         // Per-user settings and favorites
         .route("/api/v1/me/settings", get(crate::api::handlers::settings::get_user_settings).post(crate::api::handlers::settings::update_user_setting))
         .route("/api/v1/favorites", get(crate::api::handlers::favorites::list_favorites))

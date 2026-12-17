@@ -3,7 +3,8 @@
 //! Sources are tried cheapest-first: a `.lrc`/`.txt` sidecar sitting next to the
 //! audio file, then lyrics embedded in the file's tags (via lofty), and finally
 //! the lrclib.net online database. Only the network result is cached on disk
-//! (under `lyrics/{item_id}.json`, including negative results) so we never hit
+//! (under `<data_dir>/lyrics/{item_id}.json`, alongside the DB and thumbnails,
+//! including negative results) so we never hit
 //! lrclib twice for the same track; local sources are always read fresh.
 
 use std::path::{Path, PathBuf};
@@ -305,8 +306,14 @@ async fn fetch_lrclib(info: &TrackInfo) -> Result<Option<Lyrics>, ()> {
 
 // ── disk cache (network results only) ────────────────────────────────────────
 
+/// Lyrics cache directory: lives in the server's data dir next to the DB and
+/// thumbnails (never relative to the process CWD, which may be `$HOME`).
+pub fn cache_dir() -> PathBuf {
+    crate::infrastructure::config::config().data_dir.join("lyrics")
+}
+
 fn cache_path(item_id: i64) -> PathBuf {
-    Path::new("lyrics").join(format!("{}.json", item_id))
+    cache_dir().join(format!("{}.json", item_id))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -333,9 +340,9 @@ async fn read_cache(item_id: i64) -> Option<Lyrics> {
 }
 
 async fn write_cache(item_id: i64, lyrics: &Lyrics) {
-    let dir = Path::new("lyrics");
+    let dir = cache_dir();
     if !dir.exists() {
-        let _ = tokio::fs::create_dir_all(dir).await;
+        let _ = tokio::fs::create_dir_all(&dir).await;
     }
     let cached = CachedLyrics {
         synced: lyrics.synced,
@@ -344,5 +351,40 @@ async fn write_cache(item_id: i64, lyrics: &Lyrics) {
     };
     if let Ok(json) = serde_json::to_string(&cached) {
         let _ = tokio::fs::write(cache_path(item_id), json).await;
+    }
+}
+
+/// One-time move of a legacy CWD-relative `./lyrics` cache (older builds wrote
+/// there, which under systemd/`cargo run` meant `$HOME` or the repo) into the
+/// data dir. Best-effort: any file that can't be moved is simply left behind and
+/// will be re-fetched on demand.
+pub fn migrate_legacy_cache() {
+    let legacy = Path::new("lyrics");
+    let target = cache_dir();
+    let Ok(legacy_abs) = legacy.canonicalize() else { return };
+    if target.canonicalize().map(|t| t == legacy_abs).unwrap_or(false) {
+        return; // CWD is the data dir; nothing to do.
+    }
+    let Ok(entries) = std::fs::read_dir(&legacy_abs) else { return };
+    if std::fs::create_dir_all(&target).is_err() {
+        return;
+    }
+    let mut moved = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let dest = target.join(entry.file_name());
+        if dest.exists() || std::fs::rename(&path, &dest).is_ok()
+            || std::fs::copy(&path, &dest).is_ok()
+        {
+            let _ = std::fs::remove_file(&path);
+            moved += 1;
+        }
+    }
+    let _ = std::fs::remove_dir(&legacy_abs); // only succeeds if now empty
+    if moved > 0 {
+        tracing::info!("Moved {} cached lyrics into {}", moved, target.display());
     }
 }

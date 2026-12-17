@@ -61,13 +61,17 @@ pub async fn get_image(
         .map_err(|e| AppError::Internal(format!("Failed to read image: {}", e)))?;
 
     let mut headers = HeaderMap::new();
-    // Assuming JPEG for TMDB images, but could be PNG. 
-    // TMDB usually sends .jpg
-    if filename.ends_with(".png") {
-        headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+    // Cached provider images are .jpg/.png; uploaded artwork may also be .webp/.gif.
+    let content_type = if filename.ends_with(".png") {
+        "image/png"
+    } else if filename.ends_with(".webp") {
+        "image/webp"
+    } else if filename.ends_with(".gif") {
+        "image/gif"
     } else {
-        headers.insert(header::CONTENT_TYPE, "image/jpeg".parse().unwrap());
-    }
+        "image/jpeg"
+    };
+    headers.insert(header::CONTENT_TYPE, content_type.parse().unwrap());
     headers.insert(header::CACHE_CONTROL, "public, max-age=31536000, immutable".parse().unwrap());
 
     Ok((headers, content))
@@ -162,4 +166,26 @@ mod tests {
             root.join("12.jpg")
         );
     }
+}
+
+
+/// Response for an artwork upload: the server-relative URL to put into a
+/// metadata patch (`poster_url`, `backdrop_url`, `still_url`).
+#[derive(serde::Serialize)]
+pub struct UploadedArtwork {
+    pub url: String,
+}
+
+/// Upload custom artwork (poster, backdrop, episode still, book cover). Admin-only.
+///
+/// The request body is the raw image bytes (any `Content-Type`; the type is sniffed).
+/// The image is only stored here — attaching it to an entry is a separate metadata
+/// edit that sets the returned URL, so one upload flow serves every entity type.
+pub async fn upload_artwork(
+    Extension(auth_user): Extension<AuthUser>,
+    body: axum::body::Bytes,
+) -> Result<Json<UploadedArtwork>, AppError> {
+    auth_user.require_admin()?;
+    let name = crate::services::images::save_uploaded_artwork(&body).await?;
+    Ok(Json(UploadedArtwork { url: format!("/api/v1/images/{}", name) }))
 }

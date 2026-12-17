@@ -102,6 +102,29 @@ pub async fn update_series_metadata(
     Ok(Json(media_service::MediaService::new(pool.clone()).series_detail(series_id).await?))
 }
 
+/// One season by its own id.
+pub async fn get_season(
+    State(pool): State<SqlitePool>,
+    Path(season_id): Path<i64>,
+) -> Result<Json<SeasonDto>, AppError> {
+    Ok(Json(media_service::MediaService::new(pool).season_detail(season_id).await?))
+}
+
+/// Save a hand-authored edit to one season (name, plot, poster).
+pub async fn update_season_metadata(
+    Extension(auth_user): Extension<AuthUser>,
+    State(pool): State<SqlitePool>,
+    Path(season_id): Path<i64>,
+    Json(patch): Json<MetadataPatch>,
+) -> Result<Json<SeasonDto>, AppError> {
+    auth_user.require_admin()?;
+    if patch.is_empty() {
+        return Err(AppError::BadRequest("No metadata fields to update".into()));
+    }
+    CatalogService::new(pool.clone()).patch_season(season_id, &patch).await?;
+    Ok(Json(media_service::MediaService::new(pool).season_detail(season_id).await?))
+}
+
 pub async fn refresh_series_metadata(
     Path(series_id): Path<i64>,
     State(pool): State<SqlitePool>,

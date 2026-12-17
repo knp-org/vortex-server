@@ -49,6 +49,9 @@ impl MediaService {
     pub async fn series_seasons(&self, series_id: i64) -> Result<Vec<SeasonDto>, AppError> {
         series_seasons(&self.pool, series_id).await
     }
+    pub async fn season_detail(&self, season_id: i64) -> Result<SeasonDto, AppError> {
+        season_detail(&self.pool, season_id).await
+    }
     pub async fn season_episodes(&self, series_id: i64, season_number: i64) -> Result<Vec<EpisodeDto>, AppError> {
         season_episodes(&self.pool, series_id, season_number).await
     }
@@ -140,6 +143,12 @@ async fn item_genres(pool: &SqlitePool, item_id: i64) -> Result<Vec<String>, App
     ).bind(item_id).fetch_all(pool).await?)
 }
 
+async fn item_tags(pool: &SqlitePool, item_id: i64) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = ? ORDER BY t.name"
+    ).bind(item_id).fetch_all(pool).await?)
+}
+
 async fn series_genres(pool: &SqlitePool, series_id: i64) -> Result<Vec<String>, AppError> {
     Ok(sqlx::query_scalar::<_, String>(
         "SELECT g.name FROM series_genres sg JOIN genres g ON g.id = sg.genre_id WHERE sg.series_id = ? ORDER BY g.name"
@@ -177,10 +186,10 @@ async fn list_library(pool: &SqlitePool, library_id: i64, library_type: &Library
         ).bind(library_id).fetch_all(pool).await?,
 
         LibraryType::Books => sqlx::query_as::<_, Card>(
-            "SELECT id, 'book_series' AS kind, name AS title, poster_url, NULL AS year, NULL AS stream_url
+            "SELECT id, 'book_series' AS kind, name AS title, poster_url, year, NULL AS stream_url
              FROM book_series WHERE library_id = ?
              UNION ALL
-             SELECT mi.id, 'book' AS kind, b.title, b.poster_url, NULL AS year, NULL AS stream_url
+             SELECT mi.id, 'book' AS kind, b.title, b.poster_url, b.year, NULL AS stream_url
              FROM media_items mi JOIN books b ON b.item_id = mi.id
              WHERE mi.library_id = ? AND b.book_series_id IS NULL
              ORDER BY title"
@@ -226,7 +235,7 @@ async fn recently_added(pool: &SqlitePool) -> Result<Vec<Card>, AppError> {
                    ('/api/v1/stream/' || mi.id) AS stream_url, mi.added_at
             FROM media_items mi JOIN music_videos mvd ON mvd.item_id = mi.id
             UNION ALL
-            SELECT mi.id, 'book' AS kind, b.title, b.poster_url, NULL AS year,
+            SELECT mi.id, 'book' AS kind, b.title, b.poster_url, b.year,
                    NULL AS stream_url, mi.added_at
             FROM media_items mi JOIN books b ON b.item_id = mi.id
             UNION ALL
@@ -270,7 +279,7 @@ async fn search(pool: &SqlitePool, query: &str) -> Result<Vec<Card>, AppError> {
             SELECT s.id, 'series' AS kind, s.name AS title, s.poster_url, s.year, NULL AS stream_url
             FROM series s WHERE s.name LIKE ?
             UNION ALL
-            SELECT mi.id, 'book' AS kind, b.title, b.poster_url, NULL AS year, NULL AS stream_url
+            SELECT mi.id, 'book' AS kind, b.title, b.poster_url, b.year, NULL AS stream_url
             FROM media_items mi JOIN books b ON b.item_id = mi.id WHERE b.title LIKE ?
             UNION ALL
             SELECT mi.id, 'music_video' AS kind, mvd.title, mvd.poster_url, mvd.year,
@@ -312,6 +321,7 @@ async fn movie_detail(pool: &SqlitePool, item_id: i64) -> Result<MovieDetail, Ap
     Ok(MovieDetail {
         id: row.item_id,
         title: row.title,
+        original_title: row.original_title,
         year: row.year,
         plot: row.plot,
         tagline: row.tagline,
@@ -327,6 +337,7 @@ async fn movie_detail(pool: &SqlitePool, item_id: i64) -> Result<MovieDetail, Ap
         trailer_url: row.trailer_url,
         provider_ids: row.provider_ids,
         genres: item_genres(pool, item_id).await?,
+        tags: item_tags(pool, item_id).await?,
         cast: item_credits(pool, item_id).await?,
         stream_url: stream_url(item_id),
         file_name,
@@ -368,17 +379,29 @@ async fn series_cards(pool: &SqlitePool, library_id: Option<i64>) -> Result<Vec<
     Ok(cards)
 }
 
-async fn season_list(pool: &SqlitePool, series_id: i64) -> Result<Vec<SeasonDto>, AppError> {
-    let rows = sqlx::query_as::<_, (i64, i64, i64, Option<String>)>(
-        "SELECT se.id, se.season_number,
-                (SELECT COUNT(*) FROM episodes e WHERE e.season_id = se.id) AS episode_count,
-                se.poster_url
-         FROM seasons se WHERE se.series_id = ? ORDER BY se.season_number"
-    ).bind(series_id).fetch_all(pool).await?;
+type SeasonRow = (i64, i64, i64, Option<String>, Option<String>, Option<String>);
 
-    Ok(rows.into_iter().map(|(id, season_number, episode_count, poster_url)| SeasonDto {
-        id, season_number, episode_count, poster_url,
-    }).collect())
+const SEASON_SELECT: &str = "SELECT se.id, se.season_number,
+        (SELECT COUNT(*) FROM episodes e WHERE e.season_id = se.id) AS episode_count,
+        se.poster_url, se.name, se.plot
+    FROM seasons se";
+
+fn season_dto((id, season_number, episode_count, poster_url, name, plot): SeasonRow) -> SeasonDto {
+    SeasonDto { id, season_number, episode_count, poster_url, name, plot }
+}
+
+async fn season_list(pool: &SqlitePool, series_id: i64) -> Result<Vec<SeasonDto>, AppError> {
+    let rows = sqlx::query_as::<_, SeasonRow>(
+        &format!("{SEASON_SELECT} WHERE se.series_id = ? ORDER BY se.season_number")
+    ).bind(series_id).fetch_all(pool).await?;
+    Ok(rows.into_iter().map(season_dto).collect())
+}
+
+async fn season_detail(pool: &SqlitePool, season_id: i64) -> Result<SeasonDto, AppError> {
+    sqlx::query_as::<_, SeasonRow>(&format!("{SEASON_SELECT} WHERE se.id = ?"))
+        .bind(season_id).fetch_optional(pool).await?
+        .map(season_dto)
+        .ok_or_else(|| AppError::NotFound(format!("Season {} not found", season_id)))
 }
 
 async fn series_detail(pool: &SqlitePool, series_id: i64) -> Result<SeriesDetail, AppError> {
@@ -539,6 +562,11 @@ async fn book_detail(pool: &SqlitePool, item_id: i64) -> Result<BookDetail, AppE
         chapter_number: b.chapter_number,
         book_series_id: b.book_series_id,
         book_series_name,
+        author: b.author,
+        year: b.year,
+        language: b.language,
+        genres: item_genres(pool, item_id).await?,
+        tags: item_tags(pool, item_id).await?,
         metadata_locked: b.metadata_locked,
     })
 }
@@ -556,6 +584,8 @@ async fn book_series_detail(pool: &SqlitePool, series_id: i64) -> Result<BookSer
         poster_url: s.poster_url,
         backdrop_url: s.backdrop_url,
         rating: s.rating,
+        author: s.author,
+        year: s.year,
     })
 }
 
@@ -618,6 +648,12 @@ async fn book_series_chapters(pool: &SqlitePool, series_id: i64) -> Result<Vec<B
         chapter_number: b.chapter_number,
         book_series_id: b.book_series_id,
         book_series_name: book_series_name.clone(),
+        author: b.author,
+        year: b.year,
+        language: b.language,
+        // Chapter lists don't show genres/tags; skip the per-row lookups.
+        genres: Vec::new(),
+        tags: Vec::new(),
         metadata_locked: b.metadata_locked,
     }).collect())
 }

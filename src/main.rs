@@ -44,6 +44,11 @@ async fn main() {
         if thumb_dir.exists() {
             let _ = std::fs::remove_dir_all(thumb_dir);
         }
+
+        let lyrics_dir = cfg.data_dir.join("lyrics");
+        if lyrics_dir.exists() {
+            let _ = std::fs::remove_dir_all(lyrics_dir);
+        }
         
         println!("Database successfully reset. Media files are untouched.");
         return;
@@ -57,6 +62,7 @@ async fn main() {
     tracing::info!("Loaded configuration: {:?}", cfg);
 
     let pool = init_db().await;
+    crate::services::lyrics_service::migrate_legacy_cache();
     // The `users` table is created by migrations (20260613120000_users_table.sql).
 
     // Clear transcode cache on startup to prevent disk bloat
