@@ -345,7 +345,15 @@ async fn process_image(pool: &SqlitePool, path: &Path, root_path: &str, library:
 
     // Fast scan: only ingest new files. Skip photos already in the library so
     // manual title/gallery edits are preserved. A full refresh re-reads EXIF.
+    // Known photos still get their file mtime backfilled if it was never recorded.
     if !force_refresh && item_exists(pool, &path_str).await {
+        let p = path_str.clone();
+        let mtime = tokio::task::spawn_blocking(move || crate::services::images::file_modified_at(&p))
+            .await
+            .unwrap_or(None);
+        if let Some(mtime) = mtime {
+            let _ = CatalogService::new(pool.clone()).backfill_image_modified_at(&path_str, &mtime).await;
+        }
         return;
     }
 

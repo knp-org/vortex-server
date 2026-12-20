@@ -340,22 +340,35 @@ impl CatalogService {
         sqlx::query(
             "INSERT INTO images
                 (item_id, gallery_id, title, taken_at, width, height, camera_make,
-                 camera_model, lens, iso, focal_length, aperture, gps_lat, gps_lon, orientation)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 camera_model, lens, iso, focal_length, aperture, gps_lat, gps_lon, orientation,
+                 file_modified_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(item_id) DO UPDATE SET
                 gallery_id=COALESCE(images.gallery_id, excluded.gallery_id),
                 taken_at=excluded.taken_at, width=excluded.width, height=excluded.height,
                 camera_make=excluded.camera_make, camera_model=excluded.camera_model,
                 lens=excluded.lens, iso=excluded.iso, focal_length=excluded.focal_length,
                 aperture=excluded.aperture, gps_lat=excluded.gps_lat, gps_lon=excluded.gps_lon,
-                orientation=excluded.orientation"
+                orientation=excluded.orientation, file_modified_at=excluded.file_modified_at"
         )
         .bind(item_id).bind(gallery_id).bind(title)
         .bind(&exif.taken_at).bind(exif.width).bind(exif.height)
         .bind(&exif.camera_make).bind(&exif.camera_model).bind(&exif.lens)
         .bind(exif.iso).bind(exif.focal_length).bind(exif.aperture)
         .bind(exif.gps_lat).bind(exif.gps_lon).bind(exif.orientation)
+        .bind(&exif.modified_at)
         .execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Fill in a photo's file modification time if it has none yet (photos
+    /// scanned before the column existed). Leaves an existing value alone.
+    pub async fn backfill_image_modified_at(&self, file_path: &str, modified_at: &str) -> Result<(), AppError> {
+        sqlx::query(
+            "UPDATE images SET file_modified_at = ?
+             WHERE file_modified_at IS NULL
+               AND item_id = (SELECT id FROM media_items WHERE file_path = ?)"
+        ).bind(modified_at).bind(file_path).execute(&self.pool).await?;
         Ok(())
     }
 

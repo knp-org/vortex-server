@@ -237,6 +237,10 @@ pub struct ImageDto {
     pub taken_at: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// File modification time, "YYYY-MM-DD HH:MM:SS" UTC.
+    pub modified_at: Option<String>,
+    /// When the photo was first scanned into the library.
+    pub added_at: Option<String>,
     pub url: String,
     pub thumb_url: String,
 }

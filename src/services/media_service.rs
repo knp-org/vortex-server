@@ -812,39 +812,45 @@ async fn gallery_cards(pool: &SqlitePool, library_id: Option<i64>) -> Result<Vec
     Ok(cards)
 }
 
+/// Row shape shared by the photo-list queries: id, gallery, title, taken_at,
+/// width, height, file_modified_at, added_at.
+type ImageRow = (i64, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>);
+
+fn image_dto((id, gallery_id, title, taken_at, width, height, modified_at, added_at): ImageRow) -> ImageDto {
+    ImageDto {
+        id, gallery_id, title, taken_at, width, height, modified_at, added_at,
+        url: image_url(id),
+        thumb_url: image_thumb_url(id),
+    }
+}
+
 /// Every photo in an Images library, across all its albums (and unsorted ones).
 /// Used by the album "Add Photos" picker to choose existing photos to move in.
 async fn library_images(pool: &SqlitePool, library_id: i64) -> Result<Vec<ImageDto>, AppError> {
-    let rows = sqlx::query_as::<_, (i64, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
-        "SELECT mi.id, i.gallery_id, i.title, i.taken_at, i.width, i.height
+    let rows = sqlx::query_as::<_, ImageRow>(
+        "SELECT mi.id, i.gallery_id, i.title, i.taken_at, i.width, i.height,
+                i.file_modified_at, mi.added_at
          FROM media_items mi JOIN images i ON i.item_id = mi.id
          WHERE mi.library_id = ? AND mi.item_type = 'image' AND i.deleted_at IS NULL
          ORDER BY COALESCE(i.taken_at, ''), mi.file_path"
     ).bind(library_id).fetch_all(pool).await?;
 
-    Ok(rows.into_iter().map(|(id, gallery_id, title, taken_at, width, height)| ImageDto {
-        id, gallery_id, title, taken_at, width, height,
-        url: image_url(id),
-        thumb_url: image_thumb_url(id),
-    }).collect())
+    Ok(rows.into_iter().map(image_dto).collect())
 }
 
 /// Photos in an Images library's recycle bin (removed from their album but not
 /// yet permanently deleted), most-recently-trashed first.
 async fn trashed_images(pool: &SqlitePool, library_id: i64) -> Result<Vec<ImageDto>, AppError> {
-    let rows = sqlx::query_as::<_, (i64, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
-        "SELECT mi.id, i.prev_gallery_id, i.title, i.taken_at, i.width, i.height
+    let rows = sqlx::query_as::<_, ImageRow>(
+        "SELECT mi.id, i.prev_gallery_id, i.title, i.taken_at, i.width, i.height,
+                i.file_modified_at, mi.added_at
          FROM media_items mi JOIN images i ON i.item_id = mi.id
          WHERE mi.library_id = ? AND mi.item_type = 'image' AND i.deleted_at IS NOT NULL
          ORDER BY i.deleted_at DESC, mi.file_path"
     ).bind(library_id).fetch_all(pool).await?;
 
     // gallery_id carries the album the photo would be restored to (its former home).
-    Ok(rows.into_iter().map(|(id, gallery_id, title, taken_at, width, height)| ImageDto {
-        id, gallery_id, title, taken_at, width, height,
-        url: image_url(id),
-        thumb_url: image_thumb_url(id),
-    }).collect())
+    Ok(rows.into_iter().map(image_dto).collect())
 }
 
 async fn gallery_detail(pool: &SqlitePool, gallery_id: i64) -> Result<GalleryDetail, AppError> {
@@ -853,18 +859,15 @@ async fn gallery_detail(pool: &SqlitePool, gallery_id: i64) -> Result<GalleryDet
     ).bind(gallery_id).fetch_optional(pool).await?
         .ok_or_else(|| AppError::NotFound(format!("Gallery {} not found", gallery_id)))?;
 
-    let rows = sqlx::query_as::<_, (i64, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
-        "SELECT mi.id, i.gallery_id, i.title, i.taken_at, i.width, i.height
+    let rows = sqlx::query_as::<_, ImageRow>(
+        "SELECT mi.id, i.gallery_id, i.title, i.taken_at, i.width, i.height,
+                i.file_modified_at, mi.added_at
          FROM media_items mi JOIN images i ON i.item_id = mi.id
          WHERE i.gallery_id = ?
          ORDER BY COALESCE(i.taken_at, ''), mi.file_path"
     ).bind(gallery_id).fetch_all(pool).await?;
 
-    let images: Vec<ImageDto> = rows.into_iter().map(|(id, gallery_id, title, taken_at, width, height)| ImageDto {
-        id, gallery_id, title, taken_at, width, height,
-        url: image_url(id),
-        thumb_url: image_thumb_url(id),
-    }).collect();
+    let images: Vec<ImageDto> = rows.into_iter().map(image_dto).collect();
 
     Ok(GalleryDetail {
         id: g.id,

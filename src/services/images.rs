@@ -28,6 +28,16 @@ pub struct ImageExif {
     pub gps_lat: Option<f64>,
     pub gps_lon: Option<f64>,
     pub orientation: Option<i64>,
+    /// Filesystem modification time, "YYYY-MM-DD HH:MM:SS" UTC.
+    pub modified_at: Option<String>,
+}
+
+/// A file's modification time as "YYYY-MM-DD HH:MM:SS" UTC (text-sortable),
+/// or `None` if it can't be read. Blocking (a single `stat`).
+pub fn file_modified_at(path: &str) -> Option<String> {
+    let mtime = std::fs::metadata(path).ok()?.modified().ok()?;
+    let dt: chrono::DateTime<chrono::Utc> = mtime.into();
+    Some(dt.format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
 /// Read pixel dimensions and EXIF tags from an image file.
@@ -35,7 +45,7 @@ pub struct ImageExif {
 /// Blocking (does synchronous file IO); call via `tokio::task::spawn_blocking`.
 /// Never fails: anything unreadable simply yields `None` for that field.
 pub fn read_exif(path: &str) -> ImageExif {
-    let mut out = ImageExif::default();
+    let mut out = ImageExif { modified_at: file_modified_at(path), ..ImageExif::default() };
 
     // Pixel dimensions come from the image header directly (works even without EXIF).
     if let Ok(size) = imagesize::size(path) {
